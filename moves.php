@@ -20,6 +20,8 @@ usort($moves, function ($a, $b) { return strcmp($b['date'], $a['date']); });
 $offers = [];
 foreach ($read('offers.json') as $o) {
   if (($o['start'] ?? '') > $today || ($o['end'] ?? '') < $today) continue;
-  $offers[] = ['pct' => (int)$o['pct'], 'title' => (string)$o['title'], 'route' => (string)($o['route'] ?? ''), 'end' => (string)$o['end']];
+  $offers[] = ['pct' => (int)$o['pct'], 'title' => (string)$o['title'], 'route' => (string)($o['route'] ?? ''), 'start' => (string)($o['start'] ?? ''), 'end' => (string)$o['end']];
 }
-echo json_encode(['moves' => array_slice($moves, 0, 60), 'offers' => $offers, 'total' => count($moves)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+// Real time the owner last changed moves or offers (file time), for the "Last updated" line on /offers/.
+$mt = 0; foreach (['moves.json', 'offers.json'] as $f) { if (is_file("$dir/$f")) $mt = max($mt, filemtime("$dir/$f")); }
+echo json_encode(['moves' => array_slice($moves, 0, 60), 'offers' => $offers, 'total' => count($moves), 'updated' => $mt ? date('c', $mt) : null], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
