@@ -8,11 +8,18 @@ function kpm_clarity_fetch($dir) {
   $cfg = is_file("$dir/admin.json") ? (json_decode((string)file_get_contents("$dir/admin.json"), true) ?: []) : [];
   $tok = $cfg['clarity_token'] ?? '';
   if ($tok === '' || !function_exists('curl_init')) return [false, 'No Clarity token yet.'];
-  $c = curl_init('https://www.clarity.ms/export-data/api/v1/project-live-insights?numOfDays=1');
-  curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $tok, 'Content-Type: application/json']]);
-  $body = curl_exec($c); $code = (int)curl_getinfo($c, CURLINFO_HTTP_CODE); curl_close($c);
-  $j = json_decode((string)$body, true);
-  if ($code !== 200 || !is_array($j)) return [false, 'Clarity said ' . $code . ($code === 401 || $code === 403 ? ' (token wrong or expired)' : ($code === 429 ? ' (too many tries today, try tomorrow)' : ''))];
+  // Clarity answers 400 for some requests without a breakdown; try plain first, then with dimension1.
+  $why = '';
+  foreach (['', '&dimension1=Device'] as $extra) {
+    $c = curl_init('https://www.clarity.ms/export-data/api/v1/project-live-insights?numOfDays=1' . $extra);
+    curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $tok, 'Accept: application/json']]);
+    $body = curl_exec($c); $code = (int)curl_getinfo($c, CURLINFO_HTTP_CODE); curl_close($c);
+    $j = json_decode((string)$body, true);
+    if ($code === 200 && is_array($j)) break;
+    $why = 'Clarity said ' . $code . ($code === 401 || $code === 403 ? ' (token wrong or expired)' : ($code === 429 ? ' (too many tries today, try tomorrow)' : '')) . ': ' . substr(preg_replace('/\s+/', ' ', strip_tags((string)$body)), 0, 160);
+    if ($code !== 400) break;
+  }
+  if ($code !== 200 || !is_array($j)) return [false, $why];
   $m = [];
   foreach ($j as $row) if (isset($row['metricName'])) $m[$row['metricName']] = $row['information'] ?? [];
   $f = "$dir/clarity-daily.json";

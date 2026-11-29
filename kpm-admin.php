@@ -171,7 +171,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       if ($a === 'clarity_token') { $tk = preg_replace('/[^A-Za-z0-9._\-]/', '', (string)($_POST['token'] ?? '')); if ($tk !== '') { $cfg['clarity_token'] = $tk; jwrite('admin.json', $cfg); } }
       $n = jread('clarity-tries.json', []); $d = date('Y-m-d'); $n = [$d => ($n[$d] ?? 0) + 1];
       jwrite('clarity-tries.json', $n);
-      if ($n[$d] <= 4) { [$ok, $why] = kpm_clarity_fetch($DIR); $cfg2 = jread('admin.json', []); $cfg2['clarity_msg'] = $why; jwrite('admin.json', $cfg2); }
+      if ($n[$d] <= 6) { [$ok, $why] = kpm_clarity_fetch($DIR); $cfg2 = jread('admin.json', []); $cfg2['clarity_msg'] = $why; jwrite('admin.json', $cfg2); }
       header('Location: ' . $self . '?tab=reports'); exit;
     }
     if ($a === 'pass') {
@@ -438,7 +438,8 @@ input[type=checkbox]{width:auto}
   <?php if (empty($cfgC['clarity_token'])): ?>
     <div class="card t">Paste your Clarity token in the <a href="?tab=settings">Password</a> tab once. Then visitor numbers come here every morning.</div>
   <?php elseif (!$cl): ?>
-    <div class="card t">Token saved. <?= h($cfgC['clarity_msg'] ?? '') ?> Numbers come every morning at 6 AM.</div>
+    <div class="card t">Token saved. <?= h($cfgC['clarity_msg'] ?? '') ?> Numbers come every morning at 6 AM.
+      <form method="post" action="<?= h($self) ?>" style="margin-top:8px"><?= $hid('clarity_now') ?><button class="l" style="font-size:13px">Try again now</button></form></div>
   <?php else: $lastD = array_key_last($cl); $L = $cl[$lastD]['m'];
     $kp = [['Sessions', kpm_cm($L, 'Traffic', 'totalSessionCount')], ['Visitors', kpm_cm($L, 'Traffic', ['distinctUserCount', 'distantUserCount'])], ['Pages per visit', kpm_cm($L, 'Traffic', 'pagesPerSessionPercentage')],
       ['Scroll depth %', kpm_cm($L, 'ScrollDepth', 'averageScrollDepth')], ['Active time (sec)', kpm_cm($L, 'EngagementTime', 'activeTime')], ['Rage clicks %', kpm_cm($L, 'RageClickCount', 'sessionsWithMetricPercentage')],
