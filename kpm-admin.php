@@ -166,6 +166,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $id = (string)($_POST['id'] ?? ''); $offers = array_values(array_filter(jread('offers.json', []), function ($o) use ($id) { return $o['id'] !== $id; }));
       jwrite('offers.json', $offers); header("Location: $back"); exit;
     }
+    if ($a === 'clarity_token' || $a === 'clarity_now') {
+      require_once __DIR__ . '/kpm-clarity-lib.php';
+      if ($a === 'clarity_token') { $tk = preg_replace('/[^A-Za-z0-9._\-]/', '', (string)($_POST['token'] ?? '')); if ($tk !== '') { $cfg['clarity_token'] = $tk; jwrite('admin.json', $cfg); } }
+      $n = jread('clarity-tries.json', []); $d = date('Y-m-d'); $n = [$d => ($n[$d] ?? 0) + 1];
+      jwrite('clarity-tries.json', $n);
+      if ($n[$d] <= 4) { [$ok, $why] = kpm_clarity_fetch($DIR); $cfg2 = jread('admin.json', []); $cfg2['clarity_msg'] = $why; jwrite('admin.json', $cfg2); }
+      header('Location: ' . $self . '?tab=reports'); exit;
+    }
     if ($a === 'pass') {
       $old = (string)($_POST['old'] ?? ''); $new = (string)($_POST['new'] ?? '');
       if (!password_verify($old, $PASS_HASH)) $msg = 'Old password is wrong.';
@@ -425,6 +433,28 @@ input[type=checkbox]{width:auto}
     <tr class="tot"><td>Total</td><td><?= $T['forms'] ?></td><td><?= $T['adsForms'] ?></td><td><?= $T['taps'] ?></td><td><?= $T['book'] ?></td><td><?= inr($T['value']) ?></td><td><?= inr($T['adv']) ?></td><td><?= $T['spend'] ? inr($T['spend']) : '' ?></td><td><?= $T['clicks'] ?: '' ?></td><td><?= $T['spend'] && $T['forms'] ? inr($cpl) : '' ?></td></tr>
   </table></div>
   <?php if (!$B): ?><div class="empty">No data in this period.</div><?php endif; ?>
+  <?php require_once __DIR__ . '/kpm-clarity-lib.php'; $cl = jread('clarity-daily.json', []); $cfgC = jread('admin.json', []); ?>
+  <h2 style="font-size:18px;margin:22px 0 8px">Website visitors (Microsoft Clarity)</h2>
+  <?php if (empty($cfgC['clarity_token'])): ?>
+    <div class="card t">Paste your Clarity token in the <a href="?tab=settings">Password</a> tab once. Then visitor numbers come here every morning.</div>
+  <?php elseif (!$cl): ?>
+    <div class="card t">Token saved. <?= h($cfgC['clarity_msg'] ?? '') ?> Numbers come every morning at 6 AM.</div>
+  <?php else: $lastD = array_key_last($cl); $L = $cl[$lastD]['m'];
+    $kp = [['Sessions', kpm_cm($L, 'Traffic', 'totalSessionCount')], ['Visitors', kpm_cm($L, 'Traffic', ['distinctUserCount', 'distantUserCount'])], ['Pages per visit', kpm_cm($L, 'Traffic', 'pagesPerSessionPercentage')],
+      ['Scroll depth %', kpm_cm($L, 'ScrollDepth', 'averageScrollDepth')], ['Active time (sec)', kpm_cm($L, 'EngagementTime', 'activeTime')], ['Rage clicks %', kpm_cm($L, 'RageClickCount', 'sessionsWithMetricPercentage')],
+      ['Dead clicks %', kpm_cm($L, 'DeadClickCount', 'sessionsWithMetricPercentage')], ['Quick backs %', kpm_cm($L, 'QuickbackClick', 'sessionsWithMetricPercentage')]]; ?>
+    <p class="t">Last 24 hours, fetched <?= h(date('j M, g:i A', strtotime($cl[$lastD]['t']))) ?>. Watch the recordings at clarity.microsoft.com.</p>
+    <div class="kpis"><?php foreach ($kp as [$n, $v]): if ($v === null) continue; ?><div class="kpi"><b><?= h(round($v, 1)) ?></b><span><?= h($n) ?></span></div><?php endforeach; ?></div>
+    <?php foreach (['PopularPages' => 'Most visited pages', 'Device' => 'Devices', 'Country' => 'Countries'] as $mk => $title): $rows = $L[$mk] ?? []; if (!$rows || !is_array($rows)) continue; ?>
+      <div class="card"><b><?= h($title) ?></b><?php foreach (array_slice($rows, 0, 8) as $r): $nm = $r['url'] ?? $r['name'] ?? ''; $cnt = $r['visitsCount'] ?? $r['sessionsCount'] ?? ''; ?>
+        <div class="t" style="display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:5px 0"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><?= h(preg_replace('#^https?://(www\.)?cartransportation\.co\.in#', '', (string)$nm) ?: '/') ?></span><b><?= h($cnt) ?></b></div>
+      <?php endforeach; ?></div>
+    <?php endforeach; ?>
+    <?php if (count($cl) > 1): ?><div class="tw"><table class="rp"><tr><th>Day</th><th>Sessions</th><th>Visitors</th><th>Scroll %</th></tr>
+      <?php foreach (array_reverse($cl, true) as $d => $x): ?><tr><td><?= h(date('D j M', strtotime($d))) ?></td><td><?= h(kpm_cm($x['m'], 'Traffic', 'totalSessionCount') ?? '') ?></td><td><?= h(kpm_cm($x['m'], 'Traffic', ['distinctUserCount', 'distantUserCount']) ?? '') ?></td><td><?= h(($v = kpm_cm($x['m'], 'ScrollDepth', 'averageScrollDepth')) !== null ? round($v) : '') ?></td></tr><?php endforeach; ?>
+    </table></div><?php endif; ?>
+    <form method="post" action="<?= h($self) ?>"><?= $hid('clarity_now') ?><button class="l" style="font-size:13px;margin-top:8px">Refresh now</button></form>
+  <?php endif; ?>
 
 <?php elseif ($tab === 'reviews'): $revs = jread('reviews.json', []); usort($revs, function ($a, $b) { $o = ['pending' => 0, 'ok' => 1, 'hidden' => 2]; return [$o[$a['status']] ?? 3, $b['ts']] <=> [$o[$b['status']] ?? 3, $a['ts']]; }); ?>
   <p class="t">To get a review: open <b>Bookings</b>, tap <b>⭐ Review link</b> on a booking and send it on WhatsApp. The customer's review comes here. It shows on the website only after you tap <b>Approve</b>. Never write reviews yourself or for customers.</p>
@@ -460,7 +490,12 @@ input[type=checkbox]{width:auto}
     </div>
   <?php endforeach; ?>
 
-<?php else: ?>
+<?php else: $cfgC = jread('admin.json', []); ?>
+  <div class="card"><b>Microsoft Clarity token</b> <?= !empty($cfgC['clarity_token']) ? '<span class="tag ok">Saved</span>' : '' ?>
+    <p class="t">clarity.microsoft.com → your project → Settings → Data Export → Generate new API token. Paste it here once.</p>
+    <form method="post" action="<?= h($self) ?>" class="f"><?= $hid('clarity_token') ?>
+      <label class="full">Token<input type="password" name="token" required autocomplete="off" placeholder="<?= !empty($cfgC['clarity_token']) ? 'Saved. Paste a new one to replace it' : 'Paste token' ?>"></label>
+      <button class="full">Save token</button></form></div>
   <div class="card"><b>Change password</b>
     <form method="post" action="<?= h($self . $q([])) ?>" class="f"><?= $hid('pass') ?>
       <label class="full">Current password<input type="password" name="old" required autocomplete="current-password"></label>

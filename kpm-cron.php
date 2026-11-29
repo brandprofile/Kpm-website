@@ -9,6 +9,8 @@ $read = function ($f) use ($dir) { $p = "$dir/$f"; return is_file($p) ? (json_de
 $write = function ($f, $v) use ($dir) { file_put_contents("$dir/$f", json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)); chmod("$dir/$f", 0600); };
 
 $hour = (int)date('G'); $force = in_array('--now', $argv ?? [], true);
+// 6 AM IST: Microsoft Clarity numbers for the Reports tab (once a day)
+if ($hour === 6 && date('Y-m-d', (int)@filemtime("$dir/clarity-daily.json")) !== date('Y-m-d')) { require_once __DIR__ . '/kpm-clarity-lib.php'; [$cok, $cwhy] = kpm_clarity_fetch($dir); echo date('c') . " clarity: $cwhy\n"; }
 if (!$force && $hour !== 7 && $hour !== 19) exit(0);
 $when = ($hour >= 12 || ($force && $hour >= 12)) ? 'tomorrow' : 'today';
 $day = date('Y-m-d', strtotime($when));
