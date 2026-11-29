@@ -9,6 +9,7 @@ header('X-Robots-Tag: noindex');
 $dir = dirname(__DIR__) . '/kpm-data';
 $read = function ($f) use ($dir) { $p = "$dir/$f"; if (!is_file($p)) return []; $j = json_decode((string)file_get_contents($p), true); return is_array($j) ? $j : []; };
 $today = date('Y-m-d');
+require_once __DIR__ . '/kpm-offers-plan.php'; kpm_seed_offers($dir);
 
 $moves = [];
 foreach ($read('moves.json') as $m) {

@@ -151,6 +151,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       foreach ($moves as $i => $m) if ($m['id'] === $id) { if ($a === 'move_del') unset($moves[$i]); else $moves[$i]['show'] = !$m['show']; }
       jwrite('moves.json', array_values($moves)); header("Location: $back"); exit;
     }
+    if (in_array($a, ['rev_ok', 'rev_hide', 'rev_del'], true)) {
+      $id = (string)($_POST['id'] ?? ''); $revs = jread('reviews.json', []);
+      foreach ($revs as $i => $r) if ($r['id'] === $id) { if ($a === 'rev_del') unset($revs[$i]); else $revs[$i]['status'] = $a === 'rev_ok' ? 'ok' : 'hidden'; }
+      jwrite('reviews.json', array_values($revs)); header("Location: $back"); exit;
+    }
     if ($a === 'offer_add') {
       $o = ['id' => bin2hex(random_bytes(6)), 'pct' => max(1, min(50, (int)($_POST['pct'] ?? 0))), 'title' => clean($_POST['title'] ?? '', 70),
         'route' => clean($_POST['route'] ?? '', 60), 'start' => okdate($_POST['start'] ?? '') ?: date('Y-m-d'), 'end' => okdate($_POST['end'] ?? ''), 'added' => date('c')];
@@ -177,7 +182,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $in = logged_in();
 // Keep the owner logged in: every visit renews the 30 days (and upgrades old cookies to Lax).
 if ($in && $_SERVER['REQUEST_METHOD'] === 'GET') { $exp = time() + SESSION_DAYS * 86400; set_cookie($exp . '.' . sign($exp), $exp); $_COOKIE[COOKIE] = $exp . '.' . sign($exp); }
-$tab = in_array($_GET['tab'] ?? '', ['leads', 'moves', 'reports', 'offers', 'settings'], true) ? $_GET['tab'] : 'leads';
+$tab = in_array($_GET['tab'] ?? '', ['leads', 'moves', 'reports', 'reviews', 'offers', 'settings'], true) ? $_GET['tab'] : 'leads';
 $days = in_array($_GET['d'] ?? '', ['1', '7', '30', 'all'], true) ? $_GET['d'] : ($tab === 'reports' ? '30' : '7');
 $all = !empty($_GET['all']);
 $from = okdate($_GET['from'] ?? ''); $to = okdate($_GET['to'] ?? '');
@@ -252,6 +257,8 @@ input[type=checkbox]{width:auto}
     return $o;
   };
   $moves = jread('moves.json', []);
+  $pendingRev = count(array_filter(jread('reviews.json', []), function ($r) { return ($r['status'] ?? '') === 'pending'; }));
+  $revLink = function ($m) { global $SECRET; return 'https://www.cartransportation.co.in/review/?b=' . $m['id'] . '&k=' . substr(hash_hmac('sha256', 'rev|' . $m['id'], $SECRET), 0, 20); };
   $convertedLeads = []; foreach ($moves as $m) if (!empty($m['lead'])) $convertedLeads[$m['lead']] = $m;
 ?>
 <header><b>KPM Owner</b><form method="post" action="<?= $self ?>"><?= $hid('logout') ?><button class="l">Log out</button></form></header>
@@ -261,6 +268,7 @@ input[type=checkbox]{width:auto}
   <a href="?tab=leads" class="<?= $tab === 'leads' ? 'on' : '' ?>">Leads</a>
   <a href="?tab=moves" class="<?= $tab === 'moves' ? 'on' : '' ?>">Bookings (<?= count($moves) ?>)</a>
   <a href="?tab=reports" class="<?= $tab === 'reports' ? 'on' : '' ?>">Reports</a>
+  <a href="?tab=reviews" class="<?= $tab === 'reviews' ? 'on' : '' ?>">Reviews<?= $pendingRev ? ' (' . $pendingRev . ' new)' : '' ?></a>
   <a href="?tab=offers" class="<?= $tab === 'offers' ? 'on' : '' ?>">Offers</a>
   <a href="?tab=settings" class="<?= $tab === 'settings' ? 'on' : '' ?>">Password</a>
 </nav>
@@ -376,6 +384,9 @@ input[type=checkbox]{width:auto}
             <label>Pickup date<input type="date" name="date" value="<?= h($m['date']) ?>"></label>
             <label>Note<input name="note" maxlength="120" value="<?= h($m['note'] ?? '') ?>" placeholder="e.g. advance by GPay"></label>
             <button class="full">Save</button></form></details>
+        <?php $rl = $revLink($m); $wa = preg_replace('/\D/', '', $m['phone'] ?? ''); if (strlen($wa) === 10) $wa = '91' . $wa;
+          $wt = "Hi" . (!empty($m['name']) ? ' ' . $m['name'] : '') . ", thank you for moving your car with KPM Car Transportation. Could you please write a short review of your experience? It takes 1 minute:\n" . $rl . "\n\nനിങ്ങളുടെ അഭിപ്രായം ഞങ്ങൾക്ക് വളരെ വിലപ്പെട്ടതാണ്. നന്ദി!"; ?>
+        <a class="btn l" style="font-size:13px;padding:6px 10px" href="https://wa.me/<?= h($wa) ?>?text=<?= h(rawurlencode($wt)) ?>" target="_blank" rel="noopener">⭐ Review link</a>
         <form method="post" action="<?= h($self . $q([])) ?>"><?= $hid('move_toggle') ?><input type="hidden" name="id" value="<?= h($m['id']) ?>"><button class="l" style="font-size:13px;padding:6px 10px"><?= $m['show'] ? 'Hide' : 'Show' ?></button></form>
         <form method="post" action="<?= h($self . $q([])) ?>" onsubmit="return confirm('Delete this booking?')"><?= $hid('move_del') ?><input type="hidden" name="id" value="<?= h($m['id']) ?>"><button class="r" style="font-size:13px;padding:6px 10px">Delete</button></form>
       </div>
@@ -415,10 +426,26 @@ input[type=checkbox]{width:auto}
   </table></div>
   <?php if (!$B): ?><div class="empty">No data in this period.</div><?php endif; ?>
 
-<?php elseif ($tab === 'offers'): $offers = jread('offers.json', []); $today = date('Y-m-d'); ?>
+<?php elseif ($tab === 'reviews'): $revs = jread('reviews.json', []); usort($revs, function ($a, $b) { $o = ['pending' => 0, 'ok' => 1, 'hidden' => 2]; return [$o[$a['status']] ?? 3, $b['ts']] <=> [$o[$b['status']] ?? 3, $a['ts']]; }); ?>
+  <p class="t">To get a review: open <b>Bookings</b>, tap <b>⭐ Review link</b> on a booking and send it on WhatsApp. The customer's review comes here. It shows on the website only after you tap <b>Approve</b>. Never write reviews yourself or for customers.</p>
+  <?php if (!$revs): ?><div class="empty">No reviews yet.</div><?php endif; ?>
+  <?php foreach ($revs as $r): ?>
+    <div class="card"<?= $r['status'] === 'pending' ? ' style="border-left:4px solid var(--red)"' : '' ?>>
+      <div class="rt"><?= str_repeat('★', (int)$r['rating']) . str_repeat('☆', 5 - (int)$r['rating']) ?> · <?= h($r['name']) ?></div>
+      <div class="t"><?= h($r['place']) ?><?= $r['car'] ? ' · ' . h($r['car']) : '' ?> · <?= h(date('j M Y, g:i a', strtotime($r['ts']))) ?> · <?= $r['status'] === 'ok' ? '<span class="tag ok">On website</span>' : ($r['status'] === 'pending' ? '<span class="tag">Waiting for you</span>' : '<span class="tag">Hidden</span>') ?></div>
+      <p style="white-space:pre-line;margin:8px 0"><?= h($r['text']) ?></p>
+      <div class="row">
+        <?php if ($r['status'] !== 'ok'): ?><form method="post" action="<?= h($self . $q([])) ?>"><?= $hid('rev_ok') ?><input type="hidden" name="id" value="<?= h($r['id']) ?>"><button style="font-size:13px;padding:6px 12px">Approve</button></form><?php endif; ?>
+        <?php if ($r['status'] !== 'hidden'): ?><form method="post" action="<?= h($self . $q([])) ?>"><?= $hid('rev_hide') ?><input type="hidden" name="id" value="<?= h($r['id']) ?>"><button class="l" style="font-size:13px;padding:6px 10px">Hide</button></form><?php endif; ?>
+        <form method="post" action="<?= h($self . $q([])) ?>" onsubmit="return confirm('Delete this review?')"><?= $hid('rev_del') ?><input type="hidden" name="id" value="<?= h($r['id']) ?>"><button class="r" style="font-size:13px;padding:6px 10px">Delete</button></form>
+      </div>
+    </div>
+  <?php endforeach; ?>
+
+<?php elseif ($tab === 'offers'): require_once __DIR__ . '/kpm-offers-plan.php'; kpm_seed_offers($DIR); $offers = jread('offers.json', []); $today = date('Y-m-d'); ?>
   <div class="card"><b>New offer</b>
     <form method="post" action="<?= h($self . $q([])) ?>" class="f"><?= $hid('offer_add') ?>
-      <label>Discount %<select name="pct"><?php foreach ([5, 10, 15, 20] as $p): ?><option value="<?= $p ?>"><?= $p ?>%</option><?php endforeach; ?></select></label>
+      <label>Discount %<select name="pct"><?php foreach ([5, 10, 12, 15, 20] as $p): ?><option value="<?= $p ?>"><?= $p ?>%</option><?php endforeach; ?></select></label>
       <label>Route (optional)<input name="route" maxlength="60" placeholder="Kerala → Bangalore, or leave empty for all"></label>
       <label class="full">Offer text<input name="title" maxlength="70" placeholder="e.g. Weekend booking offer" required></label>
       <label>Starts<input type="date" name="start" value="<?= $today ?>"></label>
@@ -427,7 +454,7 @@ input[type=checkbox]{width:auto}
     </form></div>
   <p class="t">An offer shows on the website only between its start and end dates, with the real end date. Only publish offers you will honour.</p>
   <?php foreach ($offers as $o): $st = $o['end'] < $today ? 'Ended' : ($o['start'] > $today ? 'Starts ' . date('j M', strtotime($o['start'])) : 'Live now'); ?>
-    <div class="card row"><div class="grow"><div class="rt"><?= (int)$o['pct'] ?>% off · <?= h($o['title']) ?></div>
+    <div class="card row"><div class="grow"><div class="rt"><?= (int)$o['pct'] ?>% off · <?= h($o['title']) ?><?= !empty($o['by']) ? ' <span class="tag">by Claude</span>' : '' ?></div>
       <div class="t"><?= h($o['route'] ?: 'All routes') ?> · <?= date('j M', strtotime($o['start'])) ?> to <?= date('j M Y', strtotime($o['end'])) ?> · <span class="tag <?= $st === 'Live now' ? 'ok' : '' ?>"><?= h($st) ?></span></div></div>
       <form method="post" action="<?= h($self . $q([])) ?>" onsubmit="return confirm('Delete this offer?')"><?= $hid('offer_del') ?><input type="hidden" name="id" value="<?= h($o['id']) ?>"><button class="r">Delete</button></form>
     </div>
