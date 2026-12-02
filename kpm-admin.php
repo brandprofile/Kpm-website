@@ -206,7 +206,7 @@ $q = function ($extra) use ($tab, $days, $all, $from, $to, $grp) {
 function inr($n) { $n = (int)round($n); $s = (string)abs($n); if (strlen($s) > 3) { $l = substr($s, -3); $s = substr($s, 0, -3); $s = preg_replace('/\B(?=(\d{2})+(?!\d))/', ',', $s) . ',' . $l; } return ($n < 0 ? '-' : '') . '₹' . $s; }
 function read_leads() {
   global $DIR; $rows = []; $fh = @fopen("$DIR/leads.csv", 'r');
-  if ($fh) { while (($line = fgets($fh)) !== false) { $r = str_getcsv($line); if (count($r) < 7) continue; $r['key'] = sha1(rtrim($line, "\r\n"));
+  if ($fh) { while (($line = fgets($fh)) !== false) { $r = str_getcsv($line); if (count($r) < 7) continue; if (trim($r[1]) === '' && trim($r[3]) === '' && trim($r[4]) === '' && trim($r[5]) === '' && trim($r[6]) === '') continue; $r['key'] = sha1(rtrim($line, "\r\n"));
     $r['ts'] = strtotime(str_replace('-', ' ', substr($r[0], 0, 11)) . ' ' . substr($r[0], 12)); $r['click'] = stripos($r[1], 'click') !== false;
     $r['ads'] = ($r[14] ?? '') !== '' || stripos($r[11] ?? '', 'google') !== false; $rows[] = $r; } fclose($fh); }
   return $rows;

@@ -33,6 +33,10 @@ $type = $g('lead_type') ?: $g('form_name');
 $used = ['access_key','time','lead_type','form_name','lead_id','Name','Phone','From','To','route_from','route_to','Car','Carrier','Date','page','lead_source','utm_campaign','utm_term','gclid','subject'];
 $other = [];
 foreach ($d as $k => $v) if (!in_array($k, $used, true) && is_scalar($v) && $v !== '') $other[] = $k . ': ' . $v;
+// Every post from our own pages carries a known lead_type and the page path. Reject anything else
+// (bots / scanners posting an empty or made-up body), so blank rows never reach the owner app or the Sheet.
+if (!isset($labels[$type]) || $g('page') === '') { http_response_code(204); exit; }
+if (stripos($labels[$type], 'click') === false && $g('Name') === '' && $g('Phone') === '' && $g('From') === '' && $g('To') === '' && $g('Booking ID') === '') { http_response_code(204); exit; }
 $dt = new DateTime('now', new DateTimeZone('Asia/Kolkata'));
 $row = [$dt->format('d-M-Y H:i:s'), $labels[$type] ?? $type, $g('lead_id'), $g('Name'), $g('Phone'),
   $g('From') ?: $g('route_from'), $g('To') ?: $g('route_to'), $g('Car'), $g('Carrier'), $g('Date'),
